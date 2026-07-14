@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SON ŞAFAK XR — Keskin Nişancı | ZSK Solutions</title>
+<style>
+  :root{
+    --amber:#ffb454; --cyan:#46e6ff; --red:#ff5a5a; --green:#7dff9a;
+    --panel:rgba(10,14,18,.78); --line:rgba(255,180,84,.35);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;
+    font-family:'Courier New',ui-monospace,monospace;color:#e8e2d4;
+    touch-action:none;user-select:none;-webkit-user-select:none;}
+  canvas{display:block;}
+  .panel{background:var(--panel);border:1px solid var(--line);
+    box-shadow:0 0 12px rgba(0,0,0,.5);}
+
+  #hud{position:fixed;top:10px;left:10px;padding:10px 14px;min-width:230px;
+    font-size:12px;letter-spacing:.06em;z-index:20;display:none;}
+  #hud .eyebrow{color:var(--cyan);font-size:10px;opacity:.85;}
+  #hud .mname{color:var(--amber);font-size:15px;font-weight:bold;margin:2px 0 4px;}
+  #hud .brief{opacity:.9;line-height:1.45;max-width:250px;}
+  #hud .row{margin-top:6px;color:var(--green);}
+  #timer{color:var(--red);font-weight:bold;display:none;margin-top:4px;}
+
+  #score{position:fixed;top:10px;right:10px;padding:8px 14px;font-size:13px;
+    letter-spacing:.1em;color:var(--amber);z-index:20;display:none;}
+
+  #ammoPanel{position:fixed;bottom:12px;left:10px;padding:8px 14px;font-size:13px;
+    z-index:20;display:none;letter-spacing:.08em;}
+  #ammoPanel .big{font-size:20px;color:var(--amber);font-weight:bold;}
+  #breathWrap{margin-top:6px;width:150px;height:7px;border:1px solid var(--line);}
+  #breathBar{height:100%;width:100%;background:var(--cyan);}
+  #breathLbl{font-size:9px;color:var(--cyan);opacity:.8;margin-top:2px;}
+
+  #rangePanel{position:fixed;bottom:12px;right:10px;padding:8px 14px;font-size:11px;
+    color:var(--cyan);z-index:20;display:none;letter-spacing:.1em;text-align:right;}
+  #rangeTxt{font-size:18px;color:var(--amber);}
+  #windLine{margin-top:6px;color:var(--green);font-size:10px;}
+  #driftTxt{margin-top:2px;color:rgba(232,226,212,.7);font-size:9px;}
+  #windageTxt{margin-top:5px;color:var(--amber);font-size:10px;font-weight:bold;}
+  #windRecTxt{margin-top:2px;color:var(--cyan);font-size:9px;}
+
+  #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;
+    background:var(--amber);border-radius:50%;z-index:15;display:none;box-shadow:0 0 5px #000;}
+  #scope{position:fixed;inset:0;z-index:14;display:none;pointer-events:none;}
+  #scope .mask{position:absolute;inset:0;
+    background:radial-gradient(circle at 50% 50%, transparent 0 33vmin, rgba(0,0,0,.94) 36vmin, #000 42vmin);}
+  #scope .ring{position:absolute;left:50%;top:50%;width:66vmin;height:66vmin;
+    transform:translate(-50%,-50%);border:2px solid #0a0a0a;border-radius:50%;
+    box-shadow:inset 0 0 40px rgba(0,0,0,.85), inset 0 0 6px rgba(70,230,255,.25);}
+  .xhline{position:absolute;background:rgba(20,20,20,.92);}
+  #xh-h{left:50%;top:50%;width:60vmin;height:1.5px;transform:translate(-50%,-50%);}
+  #xh-v{left:50%;top:50%;width:1.5px;height:60vmin;transform:translate(-50%,-50%);}
+  .tick{position:absolute;left:50%;background:rgba(20,20,20,.92);width:8px;height:1.5px;transform:translateX(-50%);}
+
+  #hitmark{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);
+    font-size:30px;color:#fff;z-index:16;opacity:0;font-weight:bold;pointer-events:none;
+    text-shadow:0 0 6px var(--red);transition:opacity .25s;}
+  #msg{position:fixed;left:50%;top:26%;transform:translateX(-50%);z-index:22;
+    font-size:20px;font-weight:bold;letter-spacing:.15em;color:var(--amber);
+    text-shadow:0 0 12px rgba(0,0,0,.9);opacity:0;transition:opacity .3s;text-align:center;
+    pointer-events:none;width:90%;}
+  #feed{position:fixed;top:70px;right:10px;z-index:20;font-size:11px;text-align:right;
+    letter-spacing:.05em;pointer-events:none;}
+  #feed div{margin-top:4px;padding:4px 10px;background:rgba(10,14,18,.7);
+    border-right:2px solid var(--green);animation:fout 4s forwards;}
+  @keyframes fout{0%{opacity:1}75%{opacity:1}100%{opacity:0}}
+
+  #ovl{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at 50% 60%, rgba(30,20,10,.82), rgba(0,0,0,.94));}
+  #ovlBox{max-width:430px;width:88%;padding:26px 28px;text-align:center;
+    border:1px solid var(--line);background:var(--panel);}
+  #ovlSub{color:var(--cyan);font-size:11px;letter-spacing:.35em;}
+  #ovlTitle{color:var(--amber);font-size:26px;letter-spacing:.18em;margin:8px 0 14px;}
+  #ovlText{font-size:13px;line-height:1.6;opacity:.92;margin-bottom:16px;}
+  #ovlKeys{font-size:11px;color:var(--cyan);opacity:.8;line-height:1.7;margin-bottom:18px;}
+  #ovlBtn{font-family:inherit;font-size:15px;letter-spacing:.25em;padding:12px 34px;
+    background:transparent;color:var(--amber);border:1px solid var(--amber);cursor:pointer;}
+  #ovlBtn:hover,#ovlBtn:focus{background:rgba(255,180,84,.15);outline:none;}
+  #ovlBtn:disabled{opacity:.4;cursor:wait;}
+  #zsk{margin-top:16px;font-size:9px;letter-spacing:.3em;color:rgba(232,226,212,.4);}
+
+  #xrHint{margin-top:12px;font-size:10px;line-height:1.45;color:var(--green);opacity:.85;}
+  #VRButton{position:fixed!important;left:auto!important;right:18px!important;top:58px!important;bottom:auto!important;
+    width:auto!important;min-width:150px!important;padding:11px 18px!important;border-radius:0!important;
+    border:1px solid var(--cyan)!important;background:rgba(10,14,18,.88)!important;
+    color:var(--cyan)!important;font-family:'Courier New',ui-monospace,monospace!important;
+    font-size:11px!important;letter-spacing:.12em!important;opacity:.9!important;z-index:60!important;}
+
+  .tbtn{position:fixed;z-index:25;display:none;align-items:center;justify-content:center;
+    border-radius:50%;border:1px solid var(--line);background:rgba(10,14,18,.6);
+    color:var(--amber);font-family:inherit;font-weight:bold;letter-spacing:.05em;}
+  #btnFire{right:18px;bottom:112px;width:88px;height:88px;font-size:14px;
+    border-color:rgba(255,90,90,.6);color:var(--red);}
+  #btnScope{right:122px;bottom:154px;width:64px;height:64px;font-size:10px;color:var(--cyan);
+    border-color:rgba(70,230,255,.4);}
+  #btnBreath{right:128px;bottom:72px;width:58px;height:58px;font-size:10px;}
+  #btnReload{right:28px;bottom:42px;width:58px;height:58px;font-size:10px;}
+  #btnWindLeft,#btnWindRight{bottom:112px;width:64px;height:42px;border-radius:8px;font-size:11px;}
+  #btnWindLeft{left:18px;} #btnWindRight{left:90px;}
+  .tbtn:active{background:rgba(255,180,84,.25);}
+</style>
+</head>
+<body>
+
+<div id="hud" class="panel">
+  <div class="eyebrow" id="mNo">GÖREV 01</div>
+  <div class="mname" id="mName">—</div>
+  <div class="brief" id="mBrief">—</div>
+  <div class="row" id="mProg">HEDEF 0/0</div>
+  <div id="timer">SÜRE 60</div>
+</div>
+<div id="score" class="panel">PUAN 0</div>
+<div id="ammoPanel" class="panel">
+  <span class="big" id="ammoTxt">5</span> / <span id="resTxt">30</span> MERMİ
+  <div id="breathWrap"><div id="breathBar"></div></div>
+  <div id="breathLbl">NEFES</div>
+</div>
+<div id="rangePanel" class="panel">MESAFE<br><span id="rangeTxt">—</span>
+  <div id="windLine">RÜZGÂR <span id="windTxt">SAKİN</span></div>
+  <div id="driftTxt">TAHMİNİ SAPMA 0 cm</div>
+  <div id="windageTxt">DÜRBÜN AYARI 0.0 MIL</div>
+  <div id="windRecTxt">ÖNERİ 0.0 MIL</div>
+</div>
+
+<div id="dot"></div>
+<div id="scope">
+  <div class="mask"></div><div class="ring"></div>
+  <div class="xhline" id="xh-h"></div><div class="xhline" id="xh-v"></div>
+  <div class="tick" style="top:calc(50% + 6vmin)"></div>
+  <div class="tick" style="top:calc(50% + 12vmin)"></div>
+  <div class="tick" style="top:calc(50% + 18vmin)"></div>
+</div>
+<div id="hitmark">+</div>
+<div id="msg"></div>
+<div id="feed"></div>
+
+<div id="ovl">
+  <div id="ovlBox">
+    <div id="ovlSub">1944 · NORMANDİYA</div>
+    <h1 id="ovlTitle">SON ŞAFAK XR</h1>
+    <p id="ovlText">Terk edilmiş bir samanlığın çatı katındasın. Aşağıdaki çiftlik düşman kontrolünde. Emirler telsizden gelecek. Sakin ol, nefesini tut, ıskalamak yok.</p>
+    <div id="ovlKeys">FARE — Nişan · SOL TIK — Ateş<br>SAĞ TIK — Dürbün · SHIFT — Nefes · R — Şarjör · Q/E — Rüzgâr ayarı</div>
+    <button id="ovlBtn" disabled>YÜKLENİYOR…</button>
+    <div id="xrHint">VR: BAŞLIĞINI BAĞLA · ENTER VR · TETİKLE ATEŞ · SQUEEZE İLE ŞARJÖR</div>
+    <div id="zsk">ZSK SOLUTIONS · WEBXR v2.7 · PBR NORMANDİYA · 5 GÖREV</div>
+  </div>
+</div>
+
+<button class="tbtn" id="btnFire">ATEŞ</button>
+<button class="tbtn" id="btnScope">DÜRBÜN</button>
+<button class="tbtn" id="btnBreath">NEFES</button>
+<button class="tbtn" id="btnReload">ŞARJÖR</button>
+<button class="tbtn" id="btnWindLeft">← 0.1</button>
+<button class="tbtn" id="btnWindRight">0.1 →</button>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
