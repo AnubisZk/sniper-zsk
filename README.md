@@ -1,9 +1,13 @@
-# SON ŞAFAK XR v2.7 — Keskin Nişancı (Vite + Three.js + WebXR)
+# SON ŞAFAK XR v2.8 — Keskin Nişancı (Vite + Three.js + WebXR)
 
 Görev tabanlı WWII keskin nişancı prototipi. v1'in tek dosya sürümünden Vite projesine
 taşındı; gerçekçilik katmanı eklendi.
 
 ## v2'de yeni
+- **Meta Quest gerçek optik dürbün** — tüfeğe bağlı 512×512 RenderTarget ve yaklaşık 5× büyütme
+- **Eye relief ve parallax** — göz merceğe hizalandıkça görüntü açılır; eksen dışındayken doğal kenar kararması
+- **Quest performans modu** — optik kamera yalnızca merceğe yaklaşınca ve iki karede bir render edilir
+- **VR reticle** — mercek içinde ince artı ve MIL referans noktaları; ateş doğrultusuyla hizalı
 - **PBR Normandiya çiftliği** — taş ev, açık kapılı ahır, elma bahçesi, hedgerow, bostan, at arabası, tavuklar ve savaş hasarı
 - **PBR orman geçidi** — çam/meşe kuşağı, dere ve ahşap köprü, araç izleri, devrilmiş kütükler, yosunlu kayalar, mevzi ve mühimmat kasaları
 - **Motorlar arası modüler paketler** — Blender kaynakları ve GLB; Unity, Unreal, Godot ve Three.js'e aktarılabilir

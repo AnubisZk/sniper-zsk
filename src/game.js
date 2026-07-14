@@ -5,6 +5,7 @@ import { enemies, spawnEnemy, clearEnemies, killAnim } from './soldiers.js';
 import { sndShot, sndClick, sndHit, initAudio, startWind, setWindStrength } from './audio.js';
 
 const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const DEV_SCOPE_PREVIEW = import.meta.env.DEV && new URLSearchParams(location.search).has('scopePreview');
 const $ = id => document.getElementById(id);
 
 /* ---------- durum ---------- */
@@ -24,11 +25,17 @@ const BULLET_SPEED = 760, WIND_DRIFT_FACTOR = 0.48;
 
 let scene, camera, rifle, rifleFallback, muzzle, muzzleLight, flashTex;
 let renderer, playerRig, xrHud, xrHudCanvas, xrHudTexture;
+let xrScopeCamera, xrScopeTarget, xrScopeLens, xrScopeRing, xrScopeAnchor, xrScopeMaterial;
 let xrPresenting = false, windStarted = false;
+let xrScopeActive = false, xrScopeAlignment = 0, xrScopeFrame = 0;
 const xrControllers = [];
 const particles = [];
 const raycaster = new THREE.Raycaster();
 const centerV2 = new THREE.Vector2(0, 0);
+const xrEyePos=new THREE.Vector3(),xrEyeA=new THREE.Vector3(),xrEyeB=new THREE.Vector3();
+const xrLensPos=new THREE.Vector3(),xrAnchorPos=new THREE.Vector3(),xrToEye=new THREE.Vector3();
+const xrScopeBack=new THREE.Vector3(),xrScopeRight=new THREE.Vector3(),xrScopeUp=new THREE.Vector3();
+const xrScopeQuat=new THREE.Quaternion();
 let currentRange = 0, xrWindageCooldown = 0;
 
 /* ---------- görevler ---------- */
@@ -211,6 +218,10 @@ function updateXRHUD(){
   ctx.fillText(`RÜZGÂR ${state.windSpeed.toFixed(1)} m/s`, 405, 119);
   ctx.fillStyle = '#46e6ff'; ctx.font='20px monospace';
   ctx.fillText(`DÜRBÜN AYARI ${state.windageMil.toFixed(1)} MIL`,24,158);
+  if(xrPresenting){
+    ctx.fillStyle=xrScopeActive?'#7dff9a':'#ffb454';
+    ctx.fillText(xrScopeActive?'OPTİK 5× AKTİF':'OPTİK 5× HAZIR',410,158);
+  }
   if(M?.timed){
     ctx.fillStyle = '#ff5a5a';
     ctx.fillText(`SÜRE ${Math.max(0, Math.ceil(state.missionTimer))}`, 380, 82);
@@ -337,6 +348,80 @@ function buildRifle(){
   muzzleLight = new THREE.PointLight(0xffc070, 0, 8);
   muzzleLight.position.copy(muzzle.position);
   rifle.add(muzzleLight);
+
+  buildXRScope();
+}
+
+function buildXRScope(){
+  xrScopeTarget = new THREE.WebGLRenderTarget(512,512,{
+    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,
+    format:THREE.RGBAFormat,depthBuffer:true,stencilBuffer:false
+  });
+  xrScopeTarget.texture.colorSpace=THREE.SRGBColorSpace;
+  xrScopeTarget.texture.name='QuestScope512';
+  xrScopeCamera=new THREE.PerspectiveCamera(11,1,.08,900);
+  xrScopeCamera.name='QuestOpticalCamera5x';
+
+  xrScopeMaterial=new THREE.ShaderMaterial({
+    uniforms:{
+      tScope:{value:xrScopeTarget.texture},
+      uAlignment:{value:0},
+      uEyeOffset:{value:new THREE.Vector2()}
+    },
+    vertexShader:/* glsl */`
+      varying vec2 vUv;
+      void main(){
+        vUv=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader:/* glsl */`
+      uniform sampler2D tScope;
+      uniform float uAlignment;
+      uniform vec2 uEyeOffset;
+      varying vec2 vUv;
+      void main(){
+        vec2 p=(vUv-.5)*2.0;
+        vec2 eyeP=p+uEyeOffset*.58;
+        float r=length(eyeP);
+        float glassMask=1.0-smoothstep(.88,1.0,r);
+        vec3 magnified=texture2D(tScope,vUv-uEyeOffset*.055).rgb;
+        vec3 darkGlass=vec3(.008,.018,.022);
+        float relief=smoothstep(.05,.72,uAlignment)*glassMask;
+        vec3 col=mix(darkGlass,magnified,relief);
+
+        float vertical=(1.0-smoothstep(.005,.013,abs(p.x)))*step(abs(p.y),.72);
+        float horizontal=(1.0-smoothstep(.005,.013,abs(p.y)))*step(abs(p.x),.72);
+        float reticle=max(vertical,horizontal);
+        for(int i=-4;i<=4;i++){
+          float d=length(p-vec2(float(i)*.145,0.0));
+          reticle=max(reticle,1.0-smoothstep(.012,.025,d));
+        }
+        float center=1.0-smoothstep(.018,.034,length(p));
+        reticle=max(reticle,center);
+        col=mix(col,vec3(.035,.018,.012),reticle*relief*.88);
+        col*=glassMask*(.52+.48*uAlignment);
+        gl_FragColor=vec4(col,1.0);
+      }`,
+    side:THREE.DoubleSide,
+    depthWrite:true,
+    toneMapped:false
+  });
+
+  xrScopeLens=new THREE.Mesh(new THREE.CircleGeometry(.036,48),xrScopeMaterial);
+  xrScopeLens.name='QuestOpticalEyepiece';
+  xrScopeLens.position.set(0,.098,-.005);
+  xrScopeLens.renderOrder=30;
+  xrScopeRing=new THREE.Mesh(
+    new THREE.TorusGeometry(.041,.006,10,40),
+    new THREE.MeshStandardMaterial({color:0x090b0c,metalness:.72,roughness:.34})
+  );
+  xrScopeRing.position.copy(xrScopeLens.position);
+  xrScopeRing.position.z-=.002;
+  xrScopeAnchor=new THREE.Object3D();
+  xrScopeAnchor.name='QuestScopeObjectiveAnchor';
+  xrScopeAnchor.position.set(0,.098,-.42);
+  rifle.add(xrScopeLens,xrScopeRing,xrScopeAnchor);
+  xrScopeLens.visible=xrScopeRing.visible=DEV_SCOPE_PREVIEW;
 }
 
 async function loadRifleModel(){
@@ -384,7 +469,7 @@ function fire(origin = null, direction = null){
   muzzle.visible = true; muzzleLight.intensity = 30;
   setTimeout(() => { muzzle.visible = false; muzzleLight.intensity = 0; }, 60);
 
-  const spread = state.scoped ? 0.0012 : 0.02;
+  const spread = (state.scoped || xrScopeActive) ? 0.0012 : 0.02;
   const dir = direction ? direction.clone() : new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   dir.add(new THREE.Vector3((Math.random()-0.5)*spread, (Math.random()-0.5)*spread, 0)).normalize();
   const rayOrigin = origin ? origin.clone() : camera.getWorldPosition(new THREE.Vector3());
@@ -608,9 +693,81 @@ function updateXRWindage(dt){
   }
 }
 
+function smoothRange(a,b,x){
+  const t=Math.max(0,Math.min(1,(x-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+
+export function renderXRScope(dt){
+  if(!xrPresenting || !renderer?.xr?.isPresenting || !xrScopeLens || !xrScopeAnchor) return;
+  scene.updateMatrixWorld(true);
+
+  const xrCam=renderer.xr.getCamera(camera);
+  if(xrCam?.isArrayCamera && xrCam.cameras?.length>=2){
+    xrCam.cameras[0].getWorldPosition(xrEyeA);
+    xrCam.cameras[1].getWorldPosition(xrEyeB);
+    xrEyePos.copy(xrEyeA).add(xrEyeB).multiplyScalar(.5);
+  }else{
+    (xrCam||camera).getWorldPosition(xrEyePos);
+  }
+
+  xrScopeLens.getWorldPosition(xrLensPos);
+  xrScopeLens.getWorldQuaternion(xrScopeQuat);
+  xrScopeBack.set(0,0,1).applyQuaternion(xrScopeQuat).normalize();
+  xrScopeRight.set(1,0,0).applyQuaternion(xrScopeQuat).normalize();
+  xrScopeUp.set(0,1,0).applyQuaternion(xrScopeQuat).normalize();
+  xrToEye.copy(xrEyePos).sub(xrLensPos);
+  const axial=xrToEye.dot(xrScopeBack);
+  const lateralX=xrToEye.dot(xrScopeRight);
+  const lateralY=xrToEye.dot(xrScopeUp);
+  const lateral=Math.hypot(lateralX,lateralY);
+  const eyeRelief=smoothRange(.025,.075,axial)*(1-smoothRange(.42,.58,axial));
+  const centering=1-smoothRange(.012,.072,lateral);
+  const target=axial>0?eyeRelief*centering:0;
+  xrScopeAlignment+=(target-xrScopeAlignment)*Math.min(1,dt*13);
+  xrScopeActive=xrScopeAlignment>.48;
+  xrScopeMaterial.uniforms.uAlignment.value=xrScopeAlignment;
+  xrScopeMaterial.uniforms.uEyeOffset.value.set(
+    Math.max(-1,Math.min(1,lateralX/.072)),
+    Math.max(-1,Math.min(1,lateralY/.072))
+  );
+
+  // Mercek uzaktayken ikinci sahne çizilmez; aktifken Quest yükünü azaltmak için 36 Hz güncellenir.
+  if(xrScopeAlignment<.06 || (++xrScopeFrame&1)!==0) return;
+  xrScopeAnchor.getWorldPosition(xrAnchorPos);
+  xrScopeAnchor.getWorldQuaternion(xrScopeQuat);
+  xrScopeCamera.position.copy(xrAnchorPos);
+  xrScopeCamera.quaternion.copy(xrScopeQuat);
+  xrScopeCamera.updateMatrixWorld(true);
+
+  const previousTarget=renderer.getRenderTarget();
+  const previousXREnabled=renderer.xr.enabled;
+  const previousShadowUpdate=renderer.shadowMap.autoUpdate;
+  const controllerVisibility=xrControllers.map(c=>c.visible);
+  const hudVisibility=xrHud?.visible;
+  try{
+    xrControllers.forEach(c=>c.visible=false);
+    if(xrHud) xrHud.visible=false;
+    renderer.xr.enabled=false;
+    renderer.shadowMap.autoUpdate=false;
+    renderer.setRenderTarget(xrScopeTarget);
+    renderer.clear(true,true,true);
+    renderer.render(scene,xrScopeCamera);
+  }finally{
+    renderer.setRenderTarget(previousTarget);
+    renderer.xr.enabled=previousXREnabled;
+    renderer.shadowMap.autoUpdate=previousShadowUpdate;
+    xrControllers.forEach((c,i)=>c.visible=controllerVisibility[i]);
+    if(xrHud) xrHud.visible=hudVisibility;
+  }
+}
+
 export function setXRPresenting(active){
   xrPresenting = active;
+  xrScopeActive=false; xrScopeAlignment=0; xrScopeFrame=0;
   if(xrHud) xrHud.visible = active;
+  if(xrScopeLens) xrScopeLens.visible=active;
+  if(xrScopeRing) xrScopeRing.visible=active;
   if(!rifle) return;
   if(active && xrControllers[0]){
     setScoped(false);
