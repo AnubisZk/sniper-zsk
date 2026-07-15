@@ -1,9 +1,11 @@
-# SON ŞAFAK XR v2.8 — Keskin Nişancı (Vite + Three.js + WebXR)
+# SON ŞAFAK XR v2.9 — Keskin Nişancı (Vite + Three.js + WebXR)
 
 Görev tabanlı WWII keskin nişancı prototipi. v1'in tek dosya sürümünden Vite projesine
 taşındı; gerçekçilik katmanı eklendi.
 
 ## v2'de yeni
+- **Meshy sahne paketi** — orman geçidi, Normandiya çiftliği ve savaş köyü modelleri Quest için optimize edilerek üç görev bölgesine yerleştirildi
+- **Quest geometri bütçesi** — 4,5 milyon üçgen 190 bine; 228 MB kaynak model yaklaşık 9,5 MB oyun varlığına indirildi
 - **Meta Quest gerçek optik dürbün** — tüfeğe bağlı 512×512 RenderTarget ve yaklaşık 5× büyütme
 - **Eye relief ve parallax** — göz merceğe hizalandıkça görüntü açılır; eksen dışındayken doğal kenar kararması
 - **Quest performans modu** — optik kamera yalnızca merceğe yaklaşınca ve iki karede bir render edilir
@@ -53,7 +55,7 @@ src/world.js        çiftlik, orman kontrol noktası, Blender kamyonları ve yı
 src/soldiers.js     GLTF asker fabrikası, animasyon karışımı, devriye AI, ölüm
 src/game.js         görevler, tüfek viewmodel, balistik (hitscan), girişler, HUD
 src/audio.js        WebAudio sentez: atış + yankı, sürgü, isabet, rüzgar
-public/models/      PBR asker, AK-47 ve Blender WWII kamyonu GLB varlıkları
+public/models/      PBR asker, AK-47, WWII kamyonu ve Quest Meshy sahneleri
 ```
 
 ## Bilinen sınırlamalar / sonraki adımlar
@@ -61,6 +63,6 @@ public/models/      PBR asker, AK-47 ve Blender WWII kamyonu GLB varlıkları
   milimetrik kayar; kemik bağlama (mixamorigHead) sonraki iterasyon.
 - Ölüm animasyon klibi yok; devrilme tween ile. Mixamo "Death" klibi eklenebilir.
 - Balistik hâlâ hitscan; mermi düşüşü + rüzgar sapması bir sonraki gerçekçilik adımı.
-- Ağaç/ev hâlâ prosedürel primitif; Meshy/Polyhaven GLTF'leriyle değiştirilebilir.
+- Meshy çevreleri tek parça statik mesh; sonraki aşamada uzak LOD ve basitleştirilmiş özel çarpışma meshleri eklenebilir.
 
 — ZSK Solutions · REpower yan prototipi değil, bağımsız ZSK projesi
