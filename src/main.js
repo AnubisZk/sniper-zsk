@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { buildWorld, updateWorld } from './world.js';
 import { loadSoldierAsset, updateEnemies } from './soldiers.js';
-import { initGame, updateGame, radioArrived, state, startGame, setXRPresenting } from './game.js';
+import { initGame, updateGame, radioArrived, state, startGame, setXRPresenting, renderXRScope } from './game.js';
 
 /* ---------- renderer: gölge + ACES tone mapping ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -106,6 +106,7 @@ function animate(){
     updateEnemies(dt, state.playing, radioArrived);
   }
   updateWorld(dt, t);
+  if(renderer.xr.isPresenting) renderXRScope(dt);
   vigPass.uniforms.uTime.value = t;
   // dürbünde grain hafif artar — mercek hissi
   vigPass.uniforms.uGrain.value = state.scoped ? 0.06 : 0.03;

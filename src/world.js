@@ -111,7 +111,7 @@ function addEnvironmentPack(scene, file, name, x, z, rotation=0, yOffset=0){
     model.rotation.y=rotation;
     model.traverse(o => {
       if(!o.isMesh) return;
-      o.castShadow=true; o.receiveShadow=true; o.frustumCulled=false;
+      o.castShadow=true; o.receiveShadow=true; o.frustumCulled=true;
       if(o.material){
         o.material.envMapIntensity=.72;
         o.material.needsUpdate=true;
@@ -148,7 +148,7 @@ function addForestCheckpoint(scene){
 
   addPath(scene, [[154,-118],[158,-140],[166,-160],[174,-181],[182,-205]], 6.5);
   addPath(scene, [[166,-160],[146,-174],[132,-196]], 3.2);
-  addEnvironmentPack(scene,'ForestPass1944.glb','ForestPass1944_Modular',166,-176,0,.05);
+  addEnvironmentPack(scene,'MeshyForestPassQuest.glb','MeshyForestPassQuest',166,-176,0,.05);
   addWWIITruck(scene, 171, -174, -0.33);
   addWWIITruck(scene, 180, -192, -0.26);
 
@@ -229,6 +229,7 @@ function addRuinedVillage(scene){
 
   addPath(scene, [[-180,-145],[-180,-170],[-176,-197],[-184,-225],[-198,-246]], 5.5);
   addPath(scene, [[-177,-194],[-154,-207],[-138,-226]], 3.4);
+  addEnvironmentPack(scene,'MeshyWarVillageQuest.glb','MeshyWarVillageQuest',-180,-224,.08,.05);
 
   const wall=(x,z,w,h,ry=0) => {
     const y=terrainH(x,z);
@@ -499,7 +500,7 @@ export function buildWorld(scene){
   /* ---- çiftlik evi + kamyon ---- */
   {
     const hx = 20, hz = -62, hy = terrainH(hx, hz);
-    addEnvironmentPack(scene,'NormandyFarm1944.glb','NormandyFarm1944_Modular',5,-66,0,.05);
+    addEnvironmentPack(scene,'MeshyNormandyFarmQuest.glb','MeshyNormandyFarmQuest',5,-66,-.08,.05);
     addWWIITruck(scene,11,-58,.4);
 
     const smokeCv=document.createElement('canvas'); smokeCv.width=smokeCv.height=64;

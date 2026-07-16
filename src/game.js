@@ -5,6 +5,7 @@ import { enemies, spawnEnemy, clearEnemies, killAnim } from './soldiers.js';
 import { sndShot, sndClick, sndHit, initAudio, startWind, setWindStrength } from './audio.js';
 
 const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const DEV_SCOPE_PREVIEW = import.meta.env.DEV && new URLSearchParams(location.search).has('scopePreview');
 const $ = id => document.getElementById(id);
 
 /* ---------- durum ---------- */
@@ -24,11 +25,23 @@ const BULLET_SPEED = 760, WIND_DRIFT_FACTOR = 0.48;
 
 let scene, camera, rifle, rifleFallback, muzzle, muzzleLight, flashTex;
 let renderer, playerRig, xrHud, xrHudCanvas, xrHudTexture;
+let xrScopeCamera, xrScopeTarget, xrScopeLens, xrScopeRing, xrScopeAnchor, xrScopeMaterial;
 let xrPresenting = false, windStarted = false;
+let xrScopeActive = false, xrScopeAlignment = 0, xrScopeFrame = 0;
+let xrRifleController = null;
 const xrControllers = [];
 const particles = [];
 const raycaster = new THREE.Raycaster();
 const centerV2 = new THREE.Vector2(0, 0);
+const xrEyePos=new THREE.Vector3(),xrEyeA=new THREE.Vector3(),xrEyeB=new THREE.Vector3();
+const xrLensPos=new THREE.Vector3(),xrAnchorPos=new THREE.Vector3(),xrToEye=new THREE.Vector3();
+const xrScopeBack=new THREE.Vector3(),xrScopeRight=new THREE.Vector3(),xrScopeUp=new THREE.Vector3();
+const xrScopeQuat=new THREE.Quaternion();
+const xrHomePos=new THREE.Vector3(),xrMoveForward=new THREE.Vector3(),xrMoveRight=new THREE.Vector3();
+const xrMoveOffset=new THREE.Vector2(),xrWorldUp=new THREE.Vector3(0,1,0);
+const xrEyeMeasureA={score:0,axial:0,lateralX:0,lateralY:0};
+const xrEyeMeasureB={score:0,axial:0,lateralX:0,lateralY:0};
+const XR_MOVE_RADIUS=3.2, XR_MOVE_SPEED=1.45, XR_STICK_DEADZONE=.18;
 let currentRange = 0, xrWindageCooldown = 0;
 
 /* ---------- görevler ---------- */
@@ -211,6 +224,10 @@ function updateXRHUD(){
   ctx.fillText(`RÜZGÂR ${state.windSpeed.toFixed(1)} m/s`, 405, 119);
   ctx.fillStyle = '#46e6ff'; ctx.font='20px monospace';
   ctx.fillText(`DÜRBÜN AYARI ${state.windageMil.toFixed(1)} MIL`,24,158);
+  if(xrPresenting){
+    ctx.fillStyle=xrScopeActive?'#7dff9a':'#ffb454';
+    ctx.fillText(xrScopeActive?'OPTİK 5× AKTİF':'OPTİK 5× HAZIR',410,158);
+  }
   if(M?.timed){
     ctx.fillStyle = '#ff5a5a';
     ctx.fillText(`SÜRE ${Math.max(0, Math.ceil(state.missionTimer))}`, 380, 82);
@@ -238,6 +255,7 @@ export function startMission(i){
   const M = MISSIONS[i];
   const location = LOCATIONS[M.location] || LOCATIONS.farm;
   playerRig.position.set(location.x, terrainH(location.x, location.z)+2.75, location.z);
+  xrHomePos.copy(playerRig.position);
   state.yaw=0; state.pitch=.02;
   M._n = M.setup();
   state.targetsLeft = M._n;
@@ -337,6 +355,81 @@ function buildRifle(){
   muzzleLight = new THREE.PointLight(0xffc070, 0, 8);
   muzzleLight.position.copy(muzzle.position);
   rifle.add(muzzleLight);
+
+  buildXRScope();
+}
+
+function buildXRScope(){
+  xrScopeTarget = new THREE.WebGLRenderTarget(512,512,{
+    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,
+    format:THREE.RGBAFormat,depthBuffer:true,stencilBuffer:false
+  });
+  xrScopeTarget.texture.colorSpace=THREE.SRGBColorSpace;
+  xrScopeTarget.texture.name='QuestScope512';
+  xrScopeCamera=new THREE.PerspectiveCamera(11,1,.08,900);
+  xrScopeCamera.name='QuestOpticalCamera5x';
+
+  xrScopeMaterial=new THREE.ShaderMaterial({
+    uniforms:{
+      tScope:{value:xrScopeTarget.texture},
+      uAlignment:{value:0},
+      uEyeOffset:{value:new THREE.Vector2()}
+    },
+    vertexShader:/* glsl */`
+      varying vec2 vUv;
+      void main(){
+        vUv=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader:/* glsl */`
+      uniform sampler2D tScope;
+      uniform float uAlignment;
+      uniform vec2 uEyeOffset;
+      varying vec2 vUv;
+      void main(){
+        vec2 p=(vUv-.5)*2.0;
+        vec2 eyeP=p+uEyeOffset*.58;
+        float r=length(eyeP);
+        float glassMask=1.0-smoothstep(.88,1.0,r);
+        vec3 magnified=texture2D(tScope,vUv-uEyeOffset*.055).rgb;
+        vec3 darkGlass=vec3(.008,.018,.022);
+        float relief=smoothstep(.05,.72,uAlignment)*glassMask;
+        vec3 col=mix(darkGlass,magnified,relief);
+
+        float vertical=(1.0-smoothstep(.005,.013,abs(p.x)))*step(abs(p.y),.72);
+        float horizontal=(1.0-smoothstep(.005,.013,abs(p.y)))*step(abs(p.x),.72);
+        float reticle=max(vertical,horizontal);
+        for(int i=-4;i<=4;i++){
+          float d=length(p-vec2(float(i)*.145,0.0));
+          reticle=max(reticle,1.0-smoothstep(.012,.025,d));
+        }
+        float center=1.0-smoothstep(.018,.034,length(p));
+        reticle=max(reticle,center);
+        col=mix(col,vec3(.035,.018,.012),reticle*relief*.88);
+        col*=glassMask*(.52+.48*uAlignment);
+        gl_FragColor=vec4(col,1.0);
+      }`,
+    side:THREE.DoubleSide,
+    depthTest:false,
+    depthWrite:false,
+    toneMapped:false
+  });
+
+  xrScopeLens=new THREE.Mesh(new THREE.CircleGeometry(.036,48),xrScopeMaterial);
+  xrScopeLens.name='QuestOpticalEyepiece';
+  xrScopeLens.position.set(0,.098,-.005);
+  xrScopeLens.renderOrder=300;
+  xrScopeRing=new THREE.Mesh(
+    new THREE.TorusGeometry(.041,.006,10,40),
+    new THREE.MeshStandardMaterial({color:0x090b0c,metalness:.72,roughness:.34})
+  );
+  xrScopeRing.position.copy(xrScopeLens.position);
+  xrScopeRing.position.z-=.002;
+  xrScopeAnchor=new THREE.Object3D();
+  xrScopeAnchor.name='QuestScopeObjectiveAnchor';
+  xrScopeAnchor.position.set(0,.098,-.42);
+  rifle.add(xrScopeLens,xrScopeRing,xrScopeAnchor);
+  xrScopeLens.visible=xrScopeRing.visible=DEV_SCOPE_PREVIEW;
 }
 
 async function loadRifleModel(){
@@ -384,7 +477,7 @@ function fire(origin = null, direction = null){
   muzzle.visible = true; muzzleLight.intensity = 30;
   setTimeout(() => { muzzle.visible = false; muzzleLight.intensity = 0; }, 60);
 
-  const spread = state.scoped ? 0.0012 : 0.02;
+  const spread = (state.scoped || xrScopeActive) ? 0.0012 : 0.02;
   const dir = direction ? direction.clone() : new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   dir.add(new THREE.Vector3((Math.random()-0.5)*spread, (Math.random()-0.5)*spread, 0)).normalize();
   const rayOrigin = origin ? origin.clone() : camera.getWorldPosition(new THREE.Vector3());
@@ -572,6 +665,7 @@ function buildXRHUD(){
 function bindXRInputs(){
   for(let i = 0; i < 2; i++){
     const controller = renderer.xr.getController(i);
+    controller.userData.xrIndex=i;
     const ray = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0,0,-1)]),
       new THREE.LineBasicMaterial({ color:i === 0 ? 0x46e6ff : 0xffb454 })
@@ -579,15 +673,54 @@ function bindXRInputs(){
     ray.scale.z = 35;
     controller.add(ray);
     controller.addEventListener('selectstart', () => {
-      const origin = controller.getWorldPosition(new THREE.Vector3());
+      const weaponController=controller===xrRifleController && xrScopeAnchor;
+      const origin = weaponController
+        ? muzzle.getWorldPosition(new THREE.Vector3())
+        : controller.getWorldPosition(new THREE.Vector3());
       const direction = new THREE.Vector3(0,0,-1).applyQuaternion(
-        controller.getWorldQuaternion(new THREE.Quaternion()));
+        weaponController
+          ? xrScopeAnchor.getWorldQuaternion(new THREE.Quaternion())
+          : controller.getWorldQuaternion(new THREE.Quaternion()));
       fire(origin, direction);
     });
     controller.addEventListener('squeezestart', reload);
+    controller.addEventListener('connected',event => {
+      controller.userData.xrConnected=true;
+      controller.userData.handedness=event.data?.handedness || '';
+      if(xrPresenting && (controller.userData.handedness==='right' || !xrRifleController)){
+        attachRifleToXRController();
+      }
+    });
+    controller.addEventListener('disconnected',() => {
+      controller.userData.xrConnected=false;
+      if(xrRifleController===controller) xrRifleController=null;
+    });
     playerRig.add(controller);
     xrControllers.push(controller);
   }
+}
+
+function preferredXRController(){
+  return xrControllers.find(c=>c.userData.xrConnected && c.userData.handedness==='right')
+    || xrControllers.find(c=>c.userData.xrConnected)
+    || xrControllers[0];
+}
+
+function attachRifleToXRController(){
+  const controller=preferredXRController();
+  if(!controller || !rifle) return;
+  xrRifleController=controller;
+  controller.add(rifle);
+  // Quest Touch tutuşunda namlu -Z, dipçik ve göz merceği +Z yönündedir.
+  rifle.position.set(0.03,-0.045,-0.245);
+  rifle.rotation.set(-0.08,0,0);
+  rifle.visible=true;
+}
+
+function xrStick(source){
+  const axes=source?.gamepad?.axes;
+  if(!axes?.length) return null;
+  return axes.length>=4 ? {x:axes[2]||0,y:axes[3]||0} : {x:axes[0]||0,y:axes[1]||0};
 }
 
 function updateXRWindage(dt){
@@ -597,9 +730,10 @@ function updateXRWindage(dt){
   const session=renderer.xr.getSession();
   if(!session) return;
   for(const source of session.inputSources){
-    const axes=source.gamepad?.axes;
-    if(!axes?.length) continue;
-    const x=axes.length>=4?axes[2]:axes[0];
+    if(source.handedness==='left') continue;
+    const stick=xrStick(source);
+    if(!stick) continue;
+    const x=stick.x;
     if(Math.abs(x)>.68){
       adjustWindage(Math.sign(x)*.1);
       xrWindageCooldown=.2;
@@ -608,16 +742,135 @@ function updateXRWindage(dt){
   }
 }
 
+function updateXRLocomotion(dt){
+  if(!xrPresenting || !state.playing) return;
+  const session=renderer.xr.getSession();
+  if(!session) return;
+  const sources=Array.from(session.inputSources);
+  const source=sources.find(s=>s.handedness==='left') || sources[0];
+  const stick=xrStick(source);
+  if(!stick) return;
+  const magnitude=Math.hypot(stick.x,stick.y);
+  if(magnitude<=XR_STICK_DEADZONE) return;
+
+  const xrCam=renderer.xr.getCamera(camera);
+  const headCam=xrCam?.isArrayCamera && xrCam.cameras?.length ? xrCam.cameras[0] : (xrCam||camera);
+  headCam.getWorldDirection(xrMoveForward);
+  xrMoveForward.y=0;
+  if(xrMoveForward.lengthSq()<.0001) xrMoveForward.set(0,0,-1);
+  else xrMoveForward.normalize();
+  xrMoveRight.crossVectors(xrMoveForward,xrWorldUp).normalize();
+
+  const strength=Math.min(1,(magnitude-XR_STICK_DEADZONE)/(1-XR_STICK_DEADZONE));
+  const step=XR_MOVE_SPEED*strength*dt;
+  playerRig.position.addScaledVector(xrMoveRight,(stick.x/magnitude)*step);
+  playerRig.position.addScaledVector(xrMoveForward,(-stick.y/magnitude)*step);
+
+  xrMoveOffset.set(playerRig.position.x-xrHomePos.x,playerRig.position.z-xrHomePos.z);
+  if(xrMoveOffset.length()>XR_MOVE_RADIUS){
+    xrMoveOffset.setLength(XR_MOVE_RADIUS);
+    playerRig.position.x=xrHomePos.x+xrMoveOffset.x;
+    playerRig.position.z=xrHomePos.z+xrMoveOffset.y;
+  }
+  // Oyuncu samanlık/mevzi katında kalır; analog hareket düşey konumu değiştirmez.
+  playerRig.position.y=xrHomePos.y;
+}
+
+function smoothRange(a,b,x){
+  const t=Math.max(0,Math.min(1,(x-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+
+function measureScopeEye(eye,out){
+  xrToEye.copy(eye).sub(xrLensPos);
+  out.axial=xrToEye.dot(xrScopeBack);
+  out.lateralX=xrToEye.dot(xrScopeRight);
+  out.lateralY=xrToEye.dot(xrScopeUp);
+  const lateral=Math.hypot(out.lateralX,out.lateralY);
+  // Quest'te doğal tüfek tutuşu 10–70 cm arasında değişir; göz kutusu tek göze göre ölçülür.
+  const eyeRelief=smoothRange(.015,.09,out.axial)*(1-smoothRange(.56,.78,out.axial));
+  const centering=1-smoothRange(.025,.11,lateral);
+  out.score=out.axial>0 ? eyeRelief*centering : 0;
+  return out;
+}
+
+export function renderXRScope(dt){
+  if(!xrPresenting || !renderer?.xr?.isPresenting || !xrScopeLens || !xrScopeAnchor) return;
+  scene.updateMatrixWorld(true);
+
+  const xrCam=renderer.xr.getCamera(camera);
+  let measure=xrEyeMeasureA;
+  if(xrCam?.isArrayCamera && xrCam.cameras?.length>=2){
+    xrCam.cameras[0].getWorldPosition(xrEyeA);
+    xrCam.cameras[1].getWorldPosition(xrEyeB);
+  }else{
+    (xrCam||camera).getWorldPosition(xrEyePos);
+  }
+
+  xrScopeLens.getWorldPosition(xrLensPos);
+  xrScopeAnchor.getWorldPosition(xrAnchorPos);
+  xrScopeLens.getWorldQuaternion(xrScopeQuat);
+  // Model dönüşünden bağımsız gerçek optik eksen: objektiften göz merceğine doğru.
+  xrScopeBack.copy(xrLensPos).sub(xrAnchorPos).normalize();
+  xrScopeRight.set(1,0,0).applyQuaternion(xrScopeQuat).normalize();
+  xrScopeUp.set(0,1,0).applyQuaternion(xrScopeQuat).normalize();
+  if(xrCam?.isArrayCamera && xrCam.cameras?.length>=2){
+    measureScopeEye(xrEyeA,xrEyeMeasureA);
+    measureScopeEye(xrEyeB,xrEyeMeasureB);
+    measure=xrEyeMeasureA.score>=xrEyeMeasureB.score?xrEyeMeasureA:xrEyeMeasureB;
+    xrEyePos.copy(measure===xrEyeMeasureA?xrEyeA:xrEyeB);
+  }else{
+    measureScopeEye(xrEyePos,xrEyeMeasureA);
+  }
+  const target=measure.score;
+  xrScopeAlignment+=(target-xrScopeAlignment)*Math.min(1,dt*13);
+  xrScopeActive=xrScopeAlignment>.22;
+  xrScopeMaterial.uniforms.uAlignment.value=xrScopeAlignment;
+  xrScopeMaterial.uniforms.uEyeOffset.value.set(
+    Math.max(-1,Math.min(1,measure.lateralX/.09)),
+    Math.max(-1,Math.min(1,measure.lateralY/.09))
+  );
+
+  // Mercek uzaktayken ikinci sahne çizilmez; aktifken Quest yükünü azaltmak için 36 Hz güncellenir.
+  if(xrScopeAlignment<.015 || (++xrScopeFrame&1)!==0) return;
+  xrScopeAnchor.getWorldQuaternion(xrScopeQuat);
+  xrScopeCamera.position.copy(xrAnchorPos);
+  xrScopeCamera.quaternion.copy(xrScopeQuat);
+  xrScopeCamera.updateMatrixWorld(true);
+
+  const previousTarget=renderer.getRenderTarget();
+  const previousXREnabled=renderer.xr.enabled;
+  const previousShadowUpdate=renderer.shadowMap.autoUpdate;
+  const controllerVisibility=xrControllers.map(c=>c.visible);
+  const hudVisibility=xrHud?.visible;
+  try{
+    xrControllers.forEach(c=>c.visible=false);
+    if(xrHud) xrHud.visible=false;
+    renderer.xr.enabled=false;
+    renderer.shadowMap.autoUpdate=false;
+    renderer.setRenderTarget(xrScopeTarget);
+    renderer.clear(true,true,true);
+    renderer.render(scene,xrScopeCamera);
+  }finally{
+    renderer.setRenderTarget(previousTarget);
+    renderer.xr.enabled=previousXREnabled;
+    renderer.shadowMap.autoUpdate=previousShadowUpdate;
+    xrControllers.forEach((c,i)=>c.visible=controllerVisibility[i]);
+    if(xrHud) xrHud.visible=hudVisibility;
+  }
+}
+
 export function setXRPresenting(active){
   xrPresenting = active;
+  xrScopeActive=false; xrScopeAlignment=0; xrScopeFrame=0;
+  xrRifleController=null;
   if(xrHud) xrHud.visible = active;
+  if(xrScopeLens) xrScopeLens.visible=active;
+  if(xrScopeRing) xrScopeRing.visible=active;
   if(!rifle) return;
   if(active && xrControllers[0]){
     setScoped(false);
-    xrControllers[0].add(rifle);
-    rifle.position.set(0.03, -0.04, -0.28);
-    rifle.rotation.set(-0.08, 0, 0);
-    rifle.visible = true;
+    attachRifleToXRController();
     $('dot').style.display = 'none';
   }else{
     camera.add(rifle);
@@ -670,6 +923,7 @@ export function updateGame(dt, t){
     state.windZ=Math.sin(M.wind.dir)*state.windSpeed;
   }
   updateXRWindage(dt);
+  updateXRLocomotion(dt);
   // nefes / sway
   if(state.holdBreath && state.breath > 0) state.breath = Math.max(0, state.breath - 32*dt);
   else state.breath = Math.min(100, state.breath + 16*dt);
