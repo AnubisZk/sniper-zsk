@@ -1,9 +1,12 @@
-# SON ŞAFAK XR v2.9 — Keskin Nişancı (Vite + Three.js + WebXR)
+# SON ŞAFAK XR v2.10 — Keskin Nişancı (Vite + Three.js + WebXR)
 
 Görev tabanlı WWII keskin nişancı prototipi. v1'in tek dosya sürümünden Vite projesine
 taşındı; gerçekçilik katmanı eklendi.
 
 ## v2'de yeni
+- **Quest optik düzeltmesi** — iki göz ayrı ölçülür, en iyi hizalanan göz seçilir ve doğal 10–70 cm tutuş mesafesinde mercek açılır
+- **VR mevzi hareketi** — sol analogla görev başlangıç noktasından en fazla 3,2 metre hareket; oyuncu mevzi katında kalır
+- **Sağ el silah eşlemesi** — tüfek sağ Touch kontrolcüsüne bağlanır ve atış doğrultusu optik eksenle aynıdır
 - **Meshy sahne paketi** — orman geçidi, Normandiya çiftliği ve savaş köyü modelleri Quest için optimize edilerek üç görev bölgesine yerleştirildi
 - **Quest geometri bütçesi** — 4,5 milyon üçgen 190 bine; 228 MB kaynak model yaklaşık 9,5 MB oyun varlığına indirildi
 - **Meta Quest gerçek optik dürbün** — tüfeğe bağlı 512×512 RenderTarget ve yaklaşık 5× büyütme
